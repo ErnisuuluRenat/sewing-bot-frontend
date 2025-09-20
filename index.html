@@ -35,7 +35,6 @@
             <h2 style="margin-bottom: 20px; text-align: center;">🛒 Корзина</h2>
             <div id="cartList"></div>
             <div class="cart-total" id="cartTotal" style="display: none;">
-                <div class="cart-total-amount" id="totalAmount">0 сом</div>
                 <button class="checkout-btn" onclick="showCheckoutForm()">Оформить заказ</button>
             </div>
             <div class="empty-state" id="emptyCart">
@@ -85,7 +84,6 @@
                     <span id="modalImageFallback">📦</span>
                 </div>
                 <div id="modalDescription"></div>
-                <div class="item-price" id="modalPrice"></div>
                 
                 <div class="form-group">
                     <label class="form-label">Цвет</label>
@@ -122,7 +120,7 @@
 
     <script>
         // 🔧 CONFIGURATION - UPDATE THIS URL TO YOUR BACKEND
-        const API_BASE_URL = 'http://localhost:8080'; // Change this to your backend URL
+        const API_BASE_URL = 'https://fdf8c429c162.ngrok-free.app'; // Change this to your backend URL
         
         // Initialize Telegram Web App
         let tg = window.Telegram.WebApp;
@@ -264,6 +262,7 @@
         }
 
         function createItemCard(item) {
+            console.log(item)
             const card = document.createElement('div');
             card.className = 'item-card';
             
@@ -281,7 +280,6 @@
                 <div class="item-content">
                     <div class="item-title">${item.name}</div>
                     <div class="item-description">${item.description}</div>
-                    <div class="item-price">${item.price} сом</div>
                     <button class="select-btn" onclick="openModal(${item.id})">Выбрать</button>
                 </div>
             `;
@@ -296,7 +294,6 @@
             
             document.getElementById('modalTitle').textContent = currentItem.name;
             document.getElementById('modalDescription').textContent = currentItem.description;
-            document.getElementById('modalPrice').textContent = `${currentItem.price} сом`;
             document.getElementById('quantityDisplay').textContent = '1';
             
             // Handle modal image
@@ -400,7 +397,6 @@
             const cartList = document.getElementById('cartList');
             const emptyCart = document.getElementById('emptyCart');
             const cartTotal = document.getElementById('cartTotal');
-            const totalAmount = document.getElementById('totalAmount');
             
             if (cart.length === 0) {
                 cartList.innerHTML = '';
@@ -416,8 +412,6 @@
             let total = 0;
             
             cart.forEach(item => {
-                const itemTotal = item.price * item.quantity;
-                total += itemTotal;
                 
                 const specsText = Object.entries(item.selected_specs || {})
                     .map(([k, v]) => `${k}: ${v}`)
@@ -440,7 +434,6 @@
                     <div class="cart-item-details">
                         <div class="cart-item-name">${item.name}</div>
                         <div class="cart-item-specs">Цвет: ${item.selected_color}${specsText ? ', ' + specsText : ''}</div>
-                        <div class="cart-item-price">${item.price} сом × ${item.quantity} = ${itemTotal} сом</div>
                     </div>
                     <div class="cart-item-controls">
                         <button class="cart-quantity-btn" onclick="updateCartItem(${item.cart_id}, ${item.quantity - 1})">−</button>
@@ -452,7 +445,6 @@
                 cartList.appendChild(cartItem);
             });
             
-            totalAmount.textContent = `${total} сом`;
         }
 
         function updateCartBadge() {
