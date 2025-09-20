@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Швейные принадлежности</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <div class="header">
+            <div class="logo">🧵 Швейный магазин</div>
+            <button class="cart-icon" onclick="toggleCart()">
+                🛒
+                <div class="cart-badge" id="cartBadge">0</div>
+            </button>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content" id="mainContent">
+            <!-- Loading -->
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                Загружаем каталог...
+            </div>
+
+            <!-- Catalog -->
+            <div class="catalog-grid" id="catalogGrid" style="display: none;"></div>
+        </div>
+
+        <!-- Cart -->
+        <div class="cart-items" id="cartItems">
+            <h2 style="margin-bottom: 20px; text-align: center;">🛒 Корзина</h2>
+            <div id="cartList"></div>
+            <div class="cart-total" id="cartTotal" style="display: none;">
+                <div class="cart-total-amount" id="totalAmount">0 сом</div>
+                <button class="checkout-btn" onclick="showCheckoutForm()">Оформить заказ</button>
+            </div>
+            <div class="empty-state" id="emptyCart">
+                <div class="empty-icon">🛒</div>
+                <h3>Корзина пуста</h3>
+                <p>Добавьте товары из каталога</p>
+                <button class="select-btn" onclick="showCatalog()" style="margin-top: 20px; max-width: 200px;">
+                    К каталогу
+                </button>
+            </div>
+            
+            <!-- Checkout Form -->
+            <div class="checkout-form" id="checkoutForm" style="display: none;">
+                <h3 style="margin-bottom: 20px; text-align: center;">📋 Оформление заказа</h3>
+                <form id="orderForm">
+                    <div class="form-group">
+                        <label class="form-label">Имя</label>
+                        <input type="text" class="form-input" id="firstName" required>
+                        <div class="error-message" id="firstNameError"></div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Фамилия</label>
+                        <input type="text" class="form-input" id="lastName" required>
+                        <div class="error-message" id="lastNameError"></div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Телефон</label>
+                        <input type="tel" class="form-input" id="phone" value="+996" required>
+                        <div class="error-message" id="phoneError"></div>
+                    </div>
+                    <button type="submit" class="submit-order-btn">Отправить заказ</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div class="modal-overlay" id="modalOverlay" onclick="closeModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <h2 id="modalTitle">Товар</h2>
+                <button class="modal-close" onclick="closeModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="modal-image" id="modalImage">
+                    <img id="modalImageSrc" style="display: none;" />
+                    <span id="modalImageFallback">📦</span>
+                </div>
+                <div id="modalDescription"></div>
+                <div class="item-price" id="modalPrice"></div>
+                
+                <div class="form-group">
+                    <label class="form-label">Цвет</label>
+                    <select class="form-select" id="colorSelect"></select>
+                </div>
+                
+                <div id="specsContainer"></div>
+                
+                <div class="form-group">
+                    <label class="form-label">Количество</label>
+                    <div class="quantity-controls">
+                        <button type="button" class="quantity-btn" onclick="updateQuantity(-1)">−</button>
+                        <div class="quantity-display" id="quantityDisplay">1</div>
+                        <button type="button" class="quantity-btn" onclick="updateQuantity(1)">+</button>
+                    </div>
+                </div>
+                
+                <button class="add-to-cart-btn" onclick="addToCart()">Добавить в корзину</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toast"></div>
+
+    <!-- Success Overlay -->
+    <div class="success-overlay" id="successOverlay">
+        <div class="success-content">
+            <div class="success-icon">✅</div>
+            <div class="success-title">Заказ оформлен!</div>
+            <div class="success-message">Менеджер свяжется с вами в ближайшее время</div>
+        </div>
+    </div>
+
+    <script>
+        // 🔧 CONFIGURATION - UPDATE THIS URL TO YOUR BACKEND
+        const API_BASE_URL = 'http://localhost:8080'; // Change this to your backend URL
+        
+        // Initialize Telegram Web App
+        let tg = window.Telegram.WebApp;
+        tg.expand();
+        tg.ready();
+
+        // Global state
+        let items = [];
+        let cart = [];
+        let currentItem = null;
+        let currentQuantity = 1;
+        let userId = tg.initDataUnsafe?.user?.id || 12345; // Fallback for testing
+
+        // Initialize app
+        async function initApp() {
+            try {
+                await loadItems();
+                await loadCart();
+                showCatalog();
+            } catch (error) {
+                console.error('Failed to initialize app:', error);
+                showError('Ошибка загрузки приложения');
+            }
+        }
+
+        // API calls
+        async function loadItems() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/items`);
+                items = await response.json();
+            } catch (error) {
+                console.error('Failed to load items:', error);
+                throw error;
+            }
+        }
+
+        async function loadCart() {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/cart?user_id=${userId}`);
+                cart = await response.json();
+                updateCartBadge();
+            } catch (error) {
+                console.error('Failed to load cart:', error);
+            }
+        }
+
+        async function addItemToCart(itemId, quantity, color, specs) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/cart/add`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id: userId,
+                        item_id: itemId,
+                        quantity: quantity,
+                        color: color,
+                        specs: specs
+                    })
+                });
+                
+                if (response.ok) {
+                    await loadCart();
+                    showToast('Товар добавлен в корзину!');
+                    closeModal();
+                } else {
+                    throw new Error('Failed to add item to cart');
+                }
+            } catch (error) {
+                console.error('Failed to add to cart:', error);
+                showError('Ошибка добавления в корзину');
+            }
+        }
+
+        async function updateCartItem(cartId, quantity) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/cart/update`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cart_id: cartId, quantity: quantity })
+                });
+                
+                if (response.ok) {
+                    await loadCart();
+                    updateCartDisplay();
+                }
+            } catch (error) {
+                console.error('Failed to update cart:', error);
+            }
+        }
+
+        async function submitOrder(firstName, lastName, phone) {
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/checkout`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        user_id: userId,
+                        first_name: firstName,
+                        last_name: lastName,
+                        phone: phone
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (response.ok) {
+                    cart = [];
+                    updateCartBadge();
+                    showSuccess();
+                    setTimeout(() => {
+                        hideSuccess();
+                        showCatalog();
+                    }, 3000);
+                } else {
+                    throw new Error(result.error || 'Failed to submit order');
+                }
+            } catch (error) {
+                console.error('Failed to submit order:', error);
+                showError(error.message || 'Ошибка оформления заказа');
+            }
+        }
+
+        // UI functions
+        function showCatalog() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('mainContent').style.display = 'block';
+            document.getElementById('cartItems').classList.remove('show');
+            
+            const catalogGrid = document.getElementById('catalogGrid');
+            catalogGrid.style.display = 'grid';
+            catalogGrid.innerHTML = '';
+            
+            items.forEach((item, index) => {
+                const card = createItemCard(item);
+                card.style.animationDelay = `${index * 0.1}s`;
+                card.classList.add('fade-in');
+                catalogGrid.appendChild(card);
+            });
+        }
+
+        function createItemCard(item) {
+            const card = document.createElement('div');
+            card.className = 'item-card';
+            
+            // Create image element
+            let imageHtml = '';
+            if (item.image_path && item.image_path.startsWith('http')) {
+                imageHtml = `<img src="${item.image_path}" alt="${item.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+                            <span style="display: none;">🧵</span>`;
+            } else {
+                imageHtml = '<span>🧵</span>';
+            }
+            
+            card.innerHTML = `
+                <div class="item-image">${imageHtml}</div>
+                <div class="item-content">
+                    <div class="item-title">${item.name}</div>
+                    <div class="item-description">${item.description}</div>
+                    <div class="item-price">${item.price} сом</div>
+                    <button class="select-btn" onclick="openModal(${item.id})">Выбрать</button>
+                </div>
+            `;
+            return card;
+        }
+
+        function openModal(itemId) {
+            currentItem = items.find(item => item.id === itemId);
+            if (!currentItem) return;
+            
+            currentQuantity = 1;
+            
+            document.getElementById('modalTitle').textContent = currentItem.name;
+            document.getElementById('modalDescription').textContent = currentItem.description;
+            document.getElementById('modalPrice').textContent = `${currentItem.price} сом`;
+            document.getElementById('quantityDisplay').textContent = '1';
+            
+            // Handle modal image
+            const modalImageSrc = document.getElementById('modalImageSrc');
+            const modalImageFallback = document.getElementById('modalImageFallback');
+            
+            if (currentItem.image_path && currentItem.image_path.startsWith('http')) {
+                modalImageSrc.src = currentItem.image_path;
+                modalImageSrc.style.display = 'block';
+                modalImageFallback.style.display = 'none';
+                modalImageSrc.onerror = function() {
+                    this.style.display = 'none';
+                    modalImageFallback.style.display = 'flex';
+                };
+            } else {
+                modalImageSrc.style.display = 'none';
+                modalImageFallback.style.display = 'flex';
+            }
+            
+            // Populate color options
+            const colorSelect = document.getElementById('colorSelect');
+            colorSelect.innerHTML = '';
+            currentItem.color_options.forEach(color => {
+                const option = document.createElement('option');
+                option.value = color;
+                option.textContent = color;
+                colorSelect.appendChild(option);
+            });
+            
+            // Populate specs
+            const specsContainer = document.getElementById('specsContainer');
+            specsContainer.innerHTML = '';
+            Object.entries(currentItem.specs).forEach(([key, values]) => {
+                const formGroup = document.createElement('div');
+                formGroup.className = 'form-group';
+                
+                const label = document.createElement('label');
+                label.className = 'form-label';
+                label.textContent = key;
+                
+                const select = document.createElement('select');
+                select.className = 'form-select';
+                select.id = `spec-${key}`;
+                
+                values.forEach(value => {
+                    const option = document.createElement('option');
+                    option.value = value;
+                    option.textContent = value;
+                    select.appendChild(option);
+                });
+                
+                formGroup.appendChild(label);
+                formGroup.appendChild(select);
+                specsContainer.appendChild(formGroup);
+            });
+            
+            document.getElementById('modalOverlay').classList.add('show');
+        }
+
+        function closeModal(event) {
+            if (event && event.target !== document.getElementById('modalOverlay')) return;
+            document.getElementById('modalOverlay').classList.remove('show');
+        }
+
+        function updateQuantity(change) {
+            currentQuantity = Math.max(1, currentQuantity + change);
+            document.getElementById('quantityDisplay').textContent = currentQuantity;
+        }
+
+        function addToCart() {
+            if (!currentItem) return;
+            
+            const color = document.getElementById('colorSelect').value;
+            const specs = {};
+            
+            // Collect selected specs
+            Object.keys(currentItem.specs).forEach(key => {
+                const select = document.getElementById(`spec-${key}`);
+                if (select) {
+                    specs[key] = select.value;
+                }
+            });
+            
+            addItemToCart(currentItem.id, currentQuantity, color, specs);
+        }
+
+        function toggleCart() {
+            const cartItems = document.getElementById('cartItems');
+            const mainContent = document.getElementById('mainContent');
+            
+            if (cartItems.classList.contains('show')) {
+                showCatalog();
+            } else {
+                mainContent.style.display = 'none';
+                cartItems.classList.add('show');
+                updateCartDisplay();
+            }
+        }
+
+        function updateCartDisplay() {
+            const cartList = document.getElementById('cartList');
+            const emptyCart = document.getElementById('emptyCart');
+            const cartTotal = document.getElementById('cartTotal');
+            const totalAmount = document.getElementById('totalAmount');
+            
+            if (cart.length === 0) {
+                cartList.innerHTML = '';
+                emptyCart.style.display = 'block';
+                cartTotal.style.display = 'none';
+                return;
+            }
+            
+            emptyCart.style.display = 'none';
+            cartTotal.style.display = 'block';
+            
+            cartList.innerHTML = '';
+            let total = 0;
+            
+            cart.forEach(item => {
+                const itemTotal = item.price * item.quantity;
+                total += itemTotal;
+                
+                const specsText = Object.entries(item.selected_specs || {})
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(', ');
+                
+                const cartItem = document.createElement('div');
+                cartItem.className = 'cart-item fade-in';
+                
+                // Create image element
+                let imageHtml = '';
+                if (item.image_path && item.image_path.startsWith('http')) {
+                    imageHtml = `<img src="${item.image_path}" alt="${item.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+                                <span style="display: none;">🧵</span>`;
+                } else {
+                    imageHtml = '<span>🧵</span>';
+                }
+                
+                cartItem.innerHTML = `
+                    <div class="cart-item-image">${imageHtml}</div>
+                    <div class="cart-item-details">
+                        <div class="cart-item-name">${item.name}</div>
+                        <div class="cart-item-specs">Цвет: ${item.selected_color}${specsText ? ', ' + specsText : ''}</div>
+                        <div class="cart-item-price">${item.price} сом × ${item.quantity} = ${itemTotal} сом</div>
+                    </div>
+                    <div class="cart-item-controls">
+                        <button class="cart-quantity-btn" onclick="updateCartItem(${item.cart_id}, ${item.quantity - 1})">−</button>
+                        <div class="cart-quantity">${item.quantity}</div>
+                        <button class="cart-quantity-btn" onclick="updateCartItem(${item.cart_id}, ${item.quantity + 1})">+</button>
+                        <button class="delete-btn" onclick="updateCartItem(${item.cart_id}, 0)">🗑</button>
+                    </div>
+                `;
+                cartList.appendChild(cartItem);
+            });
+            
+            totalAmount.textContent = `${total} сом`;
+        }
+
+        function updateCartBadge() {
+            const badge = document.getElementById('cartBadge');
+            const count = cart.reduce((sum, item) => sum + item.quantity, 0);
+            badge.textContent = count;
+            
+            if (count > 0) {
+                badge.classList.add('show');
+            } else {
+                badge.classList.remove('show');
+            }
+        }
+
+        function showCheckoutForm() {
+            document.getElementById('checkoutForm').style.display = 'block';
+            document.getElementById('checkoutForm').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Form handling
+        document.getElementById('orderForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const firstName = document.getElementById('firstName').value.trim();
+            const lastName = document.getElementById('lastName').value.trim();
+            const phone = document.getElementById('phone').value.trim();
+            
+            // Validation
+            let hasErrors = false;
+            
+            if (!firstName) {
+                showFieldError('firstName', 'Введите имя');
+                hasErrors = true;
+            } else {
+                clearFieldError('firstName');
+            }
+            
+            if (!lastName) {
+                showFieldError('lastName', 'Введите фамилию');
+                hasErrors = true;
+            } else {
+                clearFieldError('lastName');
+            }
+            
+            // Phone validation
+            const phoneRegex = /^\+996[0-9]{9}$/;
+            if (!phoneRegex.test(phone)) {
+                showFieldError('phone', 'Введите корректный номер в формате +996XXXXXXXXX');
+                hasErrors = true;
+            } else {
+                clearFieldError('phone');
+            }
+            
+            if (hasErrors) return;
+            
+            // Submit order
+            const submitBtn = this.querySelector('.submit-order-btn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Отправляем...';
+            
+            try {
+                await submitOrder(firstName, lastName, phone);
+            } catch (error) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Отправить заказ';
+            }
+        });
+
+        // Phone input formatting
+        document.getElementById('phone').addEventListener('input', function(e) {
+            let value = e.target.value;
+            if (!value.startsWith('+996')) {
+                value = '+996' + value.replace(/^\+?996?/, '');
+            }
+            // Remove non-digits after +996
+            const digits = value.slice(4).replace(/\D/g, '');
+            e.target.value = '+996' + digits.slice(0, 9);
+        });
+
+        function showFieldError(fieldId, message) {
+            const field = document.getElementById(fieldId);
+            const errorElement = document.getElementById(fieldId + 'Error');
+            field.classList.add('error');
+            errorElement.textContent = message;
+        }
+
+        function clearFieldError(fieldId) {
+            const field = document.getElementById(fieldId);
+            const errorElement = document.getElementById(fieldId + 'Error');
+            field.classList.remove('error');
+            errorElement.textContent = '';
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.classList.add('show');
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+
+        function showError(message) {
+            showToast('❌ ' + message);
+        }
+
+        function showSuccess() {
+            document.getElementById('successOverlay').classList.add('show');
+        }
+
+        function hideSuccess() {
+            document.getElementById('successOverlay').classList.remove('show');
+        }
+
+        // Initialize app
+        initApp();
+    </script>
+</body>
+</html>
